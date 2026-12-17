@@ -84,13 +84,14 @@ echo "=== [3/4] Mounting RO TierSQLFS (--compile-profile, MemoryHigh=512M, Memor
 MOUNT_CMD=(
   "$TOOLS_DIR/tiersqlfs-mount"
   --hot-db "$META_DIR/meta.db"
-  --conf "$META_DIR/tiersqlfs.toml"
+  --policy "$META_DIR/tiersqlfs.toml"
+  --mount-sock "$META_DIR/mount.sock"
+  --read-cids "$META_DIR/read_cids.bin"
   --compile-profile
   --preload-limit "$PRELOAD_LIMIT"
   --lru-mb 32
   --compressed-cache-mb 0
   --ro-cache-mb 0
-  --allow-other
   "$MOUNT_DIR"
 )
 

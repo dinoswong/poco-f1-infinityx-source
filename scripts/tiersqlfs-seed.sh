@@ -166,13 +166,14 @@ tar -C "$SRC_DIR" --no-recursion --null -cf - -T "$WORK_DIR/filelist.nul" \
 echo "=== [5/6] Canary RO FUSE verification (placeholders, symlinks, +x execve) ==="
 sudo "$TOOLS_DIR/tiersqlfs-mount" \
   --hot-db "$WORK_DIR/meta.db" \
-  --conf "$WORK_DIR/tiersqlfs.toml" \
+  --policy "$WORK_DIR/tiersqlfs.toml" \
+  --mount-sock "$WORK_DIR/mount.sock" \
+  --read-cids "$WORK_DIR/read_cids.bin" \
   --compile-profile \
   --preload-limit 8192 \
   --lru-mb 16 \
   --compressed-cache-mb 0 \
   --ro-cache-mb 0 \
-  --allow-other \
   "$WORK_DIR/verify-mnt" &
 for _ in $(seq 1 40); do
   mountpoint -q "$WORK_DIR/verify-mnt" && break
