@@ -121,7 +121,6 @@ echo "=== [3/6] Starting tiersqlfs-http-blobd in GitHub Release Seed Upload mode
 cat > "$WORK_DIR/tiersqlfs.toml" <<EOF
 [cold]
 cold_dir = "$WORK_DIR/local-packs"
-encrypt = false
 
 [remote_nodes.github]
 enabled = true

@@ -50,7 +50,6 @@ echo "=== [2/4] Starting tiersqlfs-http-blobd sidecar proxy on 127.0.0.1:${LISTE
 cat > "$META_DIR/tiersqlfs.toml" <<EOF
 [cold]
 cold_dir = "$META_DIR/empty-cold"
-encrypt = false
 
 [remote_nodes.github]
 enabled = true
