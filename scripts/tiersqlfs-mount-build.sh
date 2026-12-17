@@ -62,15 +62,25 @@ timeout_ms = 120000
 EOF
 mkdir -p "$META_DIR/empty-cold"
 
-nohup "$TOOLS_DIR/tiersqlfs-http-blobd" \
-  --listen "127.0.0.1:${LISTEN_PORT}" \
-  --base-url "$BASE_URL" \
-  --manifest "$META_DIR/manifest.json" \
-  --cache-dir "$HTTP_CACHE_DIR" \
-  --cache-max-mb "$HTTP_CACHE_MAX_MB" \
-  --threads 16 \
-  > "$META_DIR/http-blobd.log" 2>&1 </dev/null &
-echo $! > "$META_DIR/http-blobd.pid"
+BLOBD_CMD=(
+  "$TOOLS_DIR/tiersqlfs-http-blobd"
+  --listen "127.0.0.1:${LISTEN_PORT}"
+  --base-url "$BASE_URL"
+  --manifest "$META_DIR/manifest.json"
+  --cache-dir "$HTTP_CACHE_DIR"
+  --cache-max-mb "$HTTP_CACHE_MAX_MB"
+  --threads 16
+)
+
+if command -v systemd-run >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
+  sudo systemd-run --unit=tiersqlfs-http-blobd \
+    -p MemoryHigh=512M -p MemoryMax=1G -p OOMScoreAdjust=-500 \
+    "${BLOBD_CMD[@]}"
+else
+  nohup "${BLOBD_CMD[@]}" > "$META_DIR/http-blobd.log" 2>&1 </dev/null &
+  echo $! > "$META_DIR/http-blobd.pid"
+  disown || true
+fi
 
 for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:${LISTEN_PORT}/health" >/dev/null 2>&1; then
@@ -80,7 +90,7 @@ for _ in $(seq 1 30); do
 done
 curl -fsS "http://127.0.0.1:${LISTEN_PORT}/health" >/dev/null
 
-echo "=== [3/4] Mounting RO TierSQLFS (--compile-profile, MemoryHigh=512M, MemoryMax=1G) ==="
+echo "=== [3/4] Mounting RO TierSQLFS (--compile-profile, MemoryHigh=1536M, MemoryMax=2G) ==="
 MOUNT_CMD=(
   "$TOOLS_DIR/tiersqlfs-mount"
   --hot-db "$META_DIR/meta.db"
@@ -97,11 +107,12 @@ MOUNT_CMD=(
 
 if command -v systemd-run >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
   sudo systemd-run --unit=tiersqlfs-rom-src \
-    -p MemoryHigh=512M -p MemoryMax=1G -p OOMScoreAdjust=-500 \
+    -p MemoryHigh=1536M -p MemoryMax=2G -p OOMScoreAdjust=-500 \
     "${MOUNT_CMD[@]}"
 else
   sudo nohup "${MOUNT_CMD[@]}" > "$META_DIR/tiersqlfs-mount.log" 2>&1 </dev/null &
   echo $! > "$META_DIR/tiersqlfs-mount.pid"
+  disown || true
 fi
 
 for _ in $(seq 1 60); do
@@ -110,16 +121,10 @@ for _ in $(seq 1 60); do
 done
 mountpoint -q "$MOUNT_DIR"
 
-echo "=== [4/4] Bind-mounting writable out/ and vendor/infinity-priv/keys/ + warming Tier 1 packs ==="
+echo "=== [4/4] Bind-mounting writable out/ and vendor/infinity-priv/keys/ ==="
 sudo mount --bind "$OUT_RW_DIR" "$MOUNT_DIR/out"
 sudo mount --bind "$KEYS_RW_DIR" "$MOUNT_DIR/vendor/infinity-priv/keys"
-
-# Pre-warm Tier 1 build-definition packs (pack-1..3) in parallel via local gateway
-for pid in 1 2 3; do
-  if grep -q "\"${pid}\":" "$META_DIR/manifest.json"; then
-    curl -fsS -o /dev/null "http://127.0.0.1:${LISTEN_PORT}/packs/pack-${pid}.pack" &
-  fi
-done
-wait
+mountpoint -q "$MOUNT_DIR/out"
+mountpoint -q "$MOUNT_DIR/vendor/infinity-priv/keys"
 
 echo "=== TierSQLFS RO source mounted at $MOUNT_DIR (out -> $OUT_RW_DIR, keys -> $KEYS_RW_DIR) ==="
