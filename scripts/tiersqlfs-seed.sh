@@ -23,6 +23,7 @@ set -euo pipefail
 WORK_DIR="${WORK_DIR:-/build/seed-work}"
 TOOLS_DIR="${TOOLS_DIR:-/usr/local/bin}"
 ZSTD_LEVEL="${ZSTD_LEVEL:-3}"
+PACK_SIZE_MB="${PACK_SIZE_MB:-512}"
 LISTEN_PORT="${LISTEN_PORT:-18080}"
 
 mkdir -p "$WORK_DIR/spool" "$WORK_DIR/local-packs" "$WORK_DIR/verify-mnt" "$WORK_DIR/verify-cache" "$WORK_DIR/verify-t3"
@@ -160,6 +161,7 @@ tar -C "$SRC_DIR" --no-recursion --null -cf - -T "$WORK_DIR/filelist.nul" \
       import-tar - \
       --remote github \
       --zstd-level "$ZSTD_LEVEL" \
+      --pack-size-mb "$PACK_SIZE_MB" \
       --lock "$WORK_DIR/tiersqlfs.lock" \
       --mount-sock "$WORK_DIR/none.sock"
 

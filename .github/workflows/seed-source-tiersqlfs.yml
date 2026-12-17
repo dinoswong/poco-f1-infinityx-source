@@ -15,6 +15,10 @@ on:
         description: 'Solid Zstd compression level for remote packs (3 recommended)'
         required: true
         default: '3'
+      pack_size_mb:
+        description: 'Compressed pack size cap in MiB (512 recommended -> ~60-80 assets; max 1024)'
+        required: true
+        default: '512'
       tag_override:
         description: 'Optional explicit snapshot tag (defaults to src-<branch>-<manifest-hash>)'
         required: false
@@ -114,6 +118,7 @@ jobs:
           SRC_DIR: /build/rom
           WORK_DIR: /build/seed-work
           ZSTD_LEVEL: ${{ inputs.zstd_level }}
+          PACK_SIZE_MB: ${{ inputs.pack_size_mb }}
         run: |
           chmod +x "$GITHUB_WORKSPACE/scripts/tiersqlfs-seed.sh"
           "$GITHUB_WORKSPACE/scripts/tiersqlfs-seed.sh"
