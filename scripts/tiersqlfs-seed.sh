@@ -29,14 +29,28 @@ LISTEN_PORT="${LISTEN_PORT:-18080}"
 mkdir -p "$WORK_DIR/spool" "$WORK_DIR/local-packs" "$WORK_DIR/verify-mnt" "$WORK_DIR/verify-cache" "$WORK_DIR/verify-t3"
 
 GW_PID=""
+TOKEN_FILE=""
 cleanup() {
   sudo fusermount3 -u "$WORK_DIR/verify-mnt" 2>/dev/null || true
   if [ -n "$GW_PID" ]; then
     kill "$GW_PID" 2>/dev/null || true
     wait "$GW_PID" 2>/dev/null || true
   fi
+  if [ -n "$TOKEN_FILE" ]; then
+    rm -f "$TOKEN_FILE" "$WORK_DIR/tiersqlfs.toml"
+  fi
 }
 trap cleanup EXIT
+
+health_check() {
+  if [ -n "$TOKEN_FILE" ]; then
+    # Feed header via stdin (-H @-) so the ephemeral token never appears in argv/ps.
+    { printf 'Authorization: Bearer '; cat "$TOKEN_FILE"; printf '\n'; } \
+      | curl -fsS -H @- "http://127.0.0.1:${LISTEN_PORT}/health" >/dev/null 2>&1
+  else
+    curl -fsS "http://127.0.0.1:${LISTEN_PORT}/health" >/dev/null 2>&1
+  fi
+}
 
 echo "=== [1/6] Preparing RO mountpoint placeholders & pruning unused host prebuilts ==="
 mkdir -p "$SRC_DIR/vendor/infinity-priv/keys" "$SRC_DIR/out"
@@ -119,7 +133,19 @@ print(
 PYEOF
 
 echo "=== [3/6] Starting tiersqlfs-http-blobd in GitHub Release Seed Upload mode ($SNAPSHOT_TAG) ==="
-cat > "$WORK_DIR/tiersqlfs.toml" <<EOF
+BLOBD_AUTH_ARGS=()
+TOML_TOKEN_LINE=""
+if "$TOOLS_DIR/tiersqlfs-http-blobd" --help 2>&1 | grep -q -- '--token-file'; then
+  TOKEN_FILE="$(mktemp "$WORK_DIR/blobd-token.XXXXXX")"
+  chmod 600 "$TOKEN_FILE"
+  python3 -c 'import secrets; print(secrets.token_hex(32), end="")' > "$TOKEN_FILE"
+  BLOBD_AUTH_ARGS=(--token-file "$TOKEN_FILE")
+  TOML_TOKEN_LINE="token = \"$(cat "$TOKEN_FILE")\""
+fi
+
+install -m 600 /dev/null "$WORK_DIR/tiersqlfs.toml"
+{
+  cat <<EOF
 [cold]
 cold_dir = "$WORK_DIR/local-packs"
 
@@ -132,6 +158,11 @@ local_cache_dir = "$WORK_DIR/verify-t3"
 local_cache_mb = 512
 timeout_ms = 600000
 EOF
+  if [ -n "$TOML_TOKEN_LINE" ]; then
+    printf '%s\n' "$TOML_TOKEN_LINE"
+  fi
+} > "$WORK_DIR/tiersqlfs.toml"
+chmod 600 "$WORK_DIR/tiersqlfs.toml"
 
 "$TOOLS_DIR/tiersqlfs-http-blobd" \
   --listen "127.0.0.1:${LISTEN_PORT}" \
@@ -142,16 +173,17 @@ EOF
   --cache-dir "$WORK_DIR/verify-cache" \
   --cache-max-mb 512 \
   --threads 16 \
+  ${BLOBD_AUTH_ARGS[@]+"${BLOBD_AUTH_ARGS[@]}"} \
   > "$WORK_DIR/http-blobd.log" 2>&1 &
 GW_PID=$!
 
 for _ in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:${LISTEN_PORT}/health" >/dev/null 2>&1; then
+  if health_check; then
     break
   fi
   sleep 0.5
 done
-curl -fsS "http://127.0.0.1:${LISTEN_PORT}/health" >/dev/null
+health_check
 
 echo "=== [4/6] Streaming sorted tar (no --sparse!) into TierSQLFS -> GitHub Release Assets ==="
 tar -C "$SRC_DIR" --no-recursion --null -cf - -T "$WORK_DIR/filelist.nul" \
