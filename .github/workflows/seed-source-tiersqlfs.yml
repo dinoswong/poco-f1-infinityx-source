@@ -10,7 +10,7 @@ on:
       tools_tag:
         description: 'Release tag in this repo containing tiersqlfs-offload-ubuntu2404-x86_64.tar.zst'
         required: true
-        default: 'tiersqlfs-tools-v1'
+        default: 'tiersqlfs-tools-v3'
       zstd_level:
         description: 'Solid Zstd compression level for remote packs (3 recommended)'
         required: true
@@ -53,6 +53,17 @@ jobs:
 
           TOOLS_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${{ inputs.tools_tag }}/tiersqlfs-offload-ubuntu2404-x86_64.tar.zst"
           curl -fsSL "$TOOLS_URL" -o /tmp/tiersqlfs-tools.tar.zst
+          # Pin expected SHA-256 for immutable verification before root extraction into /usr/local/bin
+          if [ "${{ inputs.tools_tag }}" = "tiersqlfs-tools-v1" ]; then
+            EXPECTED_TOOLS_SHA256="0078235ab8b1e489eb396b55f02b18e86b8a8dcbc83730ea85b670e2dc8497a9"
+            echo "${EXPECTED_TOOLS_SHA256}  /tmp/tiersqlfs-tools.tar.zst" | sha256sum -c -
+          elif [ "${{ inputs.tools_tag }}" = "tiersqlfs-tools-v3" ]; then
+            EXPECTED_TOOLS_SHA256="9d4130a6feb644551d099078991e46e88f559115b27cb93c468e219ef9fade91"
+            echo "${EXPECTED_TOOLS_SHA256}  /tmp/tiersqlfs-tools.tar.zst" | sha256sum -c -
+          else
+            echo "::error::Refusing to extract unpinned tools_tag='${{ inputs.tools_tag }}' without hardcoded SHA-256 in workflow."
+            exit 1
+          fi
           sudo tar --zstd -xf /tmp/tiersqlfs-tools.tar.zst -C /usr/local/bin/
           sudo chmod 0755 /usr/local/bin/tiersqlfs-http-blobd /usr/local/bin/tiersqlfs-ctl /usr/local/bin/tiersqlfs-mount
           rm -f /tmp/tiersqlfs-tools.tar.zst
